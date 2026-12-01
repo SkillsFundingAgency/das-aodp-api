@@ -80,6 +80,9 @@
             "type": "int",
             "defaultValue": 10
         },
+        "importedBlobsExcludedPrefix": {
+            "type": "string"
+        },
         "utcValue": {
             "type": "string",
             "defaultValue": "[utcNow()]"
@@ -93,7 +96,7 @@
         }
     },
     "variables": {
-        "deploymentUrlBase": "https://raw.githubusercontent.com/SkillsFundingAgency/das-platform-building-blocks/master/templates/",
+        "deploymentUrlBase": "https://raw.githubusercontent.com/SkillsFundingAgency/das-platform-building-blocks/DASD-16851/templates/",
         "resourceNamePrefix": "[toLower(concat('das-', parameters('resourceEnvironmentName'),'-', parameters('serviceName')))]",
         "resourceGroupName": "[concat(variables('resourceNamePrefix'), '-rg')]",
         "appServiceName": "[concat(variables('resourceNamePrefix'), '-as')]",
@@ -385,6 +388,9 @@
                     },
                     "scanResultsEventGridTopicResourceId": {
                         "value": "[resourceId(subscription().subscriptionId, variables('resourceGroupName'), 'Microsoft.EventGrid/topics', variables('malwareTopicName'))]"
+                    },
+                    "excludeBlobsWithPrefix": {
+                        "value": "[createArray(parameters('importedBlobsExcludedPrefix'))]"
                     }
                 }
             },
