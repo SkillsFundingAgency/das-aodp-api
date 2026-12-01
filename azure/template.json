@@ -80,6 +80,9 @@
             "type": "int",
             "defaultValue": 10
         },
+        "importedBlobsExcludedPrefix": {
+            "type": "string"
+        },
         "utcValue": {
             "type": "string",
             "defaultValue": "[utcNow()]"
@@ -385,6 +388,9 @@
                     },
                     "scanResultsEventGridTopicResourceId": {
                         "value": "[resourceId(subscription().subscriptionId, variables('resourceGroupName'), 'Microsoft.EventGrid/topics', variables('malwareTopicName'))]"
+                    },
+                    "excludeBlobsWithPrefix": {
+                        "value": "[createArray(parameters('importedBlobsExcludedPrefix'))]"
                     }
                 }
             },
