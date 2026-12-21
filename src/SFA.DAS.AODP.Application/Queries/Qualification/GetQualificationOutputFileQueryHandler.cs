@@ -35,11 +35,17 @@ public class GetQualificationOutputFileQueryHandler : IRequestHandler<GetQualifi
 
         try
         {
-            var qaaQualifications = await _qaaQualificationRepository.GetAllAsync(cancellationToken);
+            var outputFileHistory = await _outputFileLogRepository
+                .ListAsync(1, cancellationToken);
 
-            var regulatedQaaQualifications = qaaQualifications.ToList();
-            var qaaQualificationsToRecalculate = regulatedQaaQualifications
-                .Where(x => x.RequiresFundingRecalculation)
+            var lastOutputFileDownloadDate = outputFileHistory
+                .FirstOrDefault()?.DownloadDate;
+
+            var qaaQualifications = await _qaaQualificationRepository
+                .GetAllAsync(cancellationToken);
+
+            var qaaQualificationsToRecalculate = qaaQualifications
+                .Where(x => x.RequiresFundingRecalculation(lastOutputFileDownloadDate))
                 .ToList();
 
             if (qaaQualificationsToRecalculate.Count > 0)

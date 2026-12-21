@@ -42,24 +42,6 @@ public partial class RegulatedQaaQualification
     public QaaLastDateForRegistrationChangeType LastDateForRegistrationChangeType { get; private set; }
 
     /// <summary>
-    /// Calculates whether we need to recalculate the funding approval end date based on whether the last date for registration has changed.
-    /// </summary>
-    protected bool NeedToRecalculateFundingApprovalEndDate => HasLastDateForRegistrationChanged || IsNewQualification;
-
-    public bool RequiresFundingRecalculation => NeedToRecalculateFundingApprovalEndDate;
-
-    /// <summary>
-    /// Is the qualification one we have not seen before, i.e. it is new?.
-    /// </summary>
-    protected bool IsNewQualification => LatestImportComparisonOutcome is QaaImportComparisonOutcome.New;
-
-    /// <summary>
-    /// Has the last date for registration changed.
-    /// </summary>
-    protected bool HasLastDateForRegistrationChanged => (LastDateForRegistrationChangeType is QaaLastDateForRegistrationChangeType.BroughtForward
-        or QaaLastDateForRegistrationChangeType.Extended) && LatestImportComparisonOutcome is QaaImportComparisonOutcome.LastDateForRegistrationChanged;
-
-    /// <summary>
     /// The unique identifier for the latest qualification history record for this qualification, this is used to link to the history records for the qualification, and to determine whether we need to create a new history record or not.
     /// </summary>
     public Guid? LatestQaaQualificationHistoryId { get; private set; }
@@ -179,15 +161,26 @@ public partial class RegulatedQaaQualification
         IQaaFundingApprovalEndDateCalculator qaaFundingApprovalEndDateCalculator,
         CancellationToken cancellationToken)
     {
-        // We want to calculate the funding approval end dates individually for each of the applicable funding streams.
-        // The reason for this is that there is a possibility that not all funding streams will have the same approval end date, this could be down to PLDNS having different values for different streams.
-        
-        if (NeedToRecalculateFundingApprovalEndDate)
-        {
-            await SetFundingApprovalEndDateForFundingStreamAsync(FundingStream.Age1619, publicationDate, qaaFundingApprovalEndDateCalculator, cancellationToken);
-            await SetFundingApprovalEndDateForFundingStreamAsync(FundingStream.AdvancedLearnerLoans, publicationDate, qaaFundingApprovalEndDateCalculator, cancellationToken);
-            await SetFundingApprovalEndDateForFundingStreamAsync(FundingStream.LegalEntitlementL2L3, publicationDate, qaaFundingApprovalEndDateCalculator, cancellationToken);
-        }
+        // Calculate the funding approval end dates individually
+        // as PLDNS may specify different dates for each funding stream.
+
+        await SetFundingApprovalEndDateForFundingStreamAsync(
+            FundingStream.Age1619,
+            publicationDate,
+            qaaFundingApprovalEndDateCalculator,
+            cancellationToken);
+
+        await SetFundingApprovalEndDateForFundingStreamAsync(
+            FundingStream.AdvancedLearnerLoans,
+            publicationDate,
+            qaaFundingApprovalEndDateCalculator,
+            cancellationToken);
+
+        await SetFundingApprovalEndDateForFundingStreamAsync(
+            FundingStream.LegalEntitlementL2L3,
+            publicationDate,
+            qaaFundingApprovalEndDateCalculator,
+            cancellationToken);
 
         return this;
     }
@@ -260,5 +253,15 @@ public partial class RegulatedQaaQualification
         LatestImportComparisonOutcome = outcome;
 
         return this;
+    }
+
+    /// <summary>
+    /// Determines whether funding approval end dates need to be recalculated
+    /// based on material changes since the last successful output file generation.
+    /// </summary>
+    public bool RequiresFundingRecalculation(DateTime? lastOutputFileDownloadDate)
+    {
+        return !lastOutputFileDownloadDate.HasValue
+            || LastChangedAt > lastOutputFileDownloadDate.Value;
     }
 }

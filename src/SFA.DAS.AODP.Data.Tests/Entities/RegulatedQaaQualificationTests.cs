@@ -50,7 +50,8 @@ public class RegulatedQaaQualificationTests : UnitTest
     [InlineData(QaaImportComparisonOutcome.LastDateForRegistrationChanged, QaaLastDateForRegistrationChangeType.Extended)]
     [InlineData(QaaImportComparisonOutcome.New, QaaLastDateForRegistrationChangeType.BroughtForward)]
     [InlineData(QaaImportComparisonOutcome.New, QaaLastDateForRegistrationChangeType.Extended)]
-    public async Task SetFundingApprovalEndDate_WhenNeedToRecalculate_EnsureFundingApprovalCalculatorRunsAndSetsApprovalEndDates(QaaImportComparisonOutcome outcome, QaaLastDateForRegistrationChangeType changeType)
+    [InlineData(QaaImportComparisonOutcome.NotChanged, QaaLastDateForRegistrationChangeType.NotChanged)]
+    public async Task SetFundingApprovalEndDate_EnsureFundingApprovalCalculatorRunsAndSetsApprovalEndDates(QaaImportComparisonOutcome outcome, QaaLastDateForRegistrationChangeType changeType)
     {
         // Arrange
         var mockQaaFundingApprovalEndDateCalculator = new Mock<IQaaFundingApprovalEndDateCalculator>();
@@ -80,27 +81,44 @@ public class RegulatedQaaQualificationTests : UnitTest
     }
 
     [Theory]
-    [InlineData(QaaImportComparisonOutcome.NotChanged, QaaLastDateForRegistrationChangeType.NotChanged)]
-    [InlineData(QaaImportComparisonOutcome.Discontinued, QaaLastDateForRegistrationChangeType.NotChanged)]
-    public async Task SetFundingApprovalEndDate_WhenDoNotNeedToRecalculate_EnsureFundingApprovalCalculatorDoesNotRun_FundingApprovalRemainsNull(QaaImportComparisonOutcome outcome, QaaLastDateForRegistrationChangeType changeType)
+    [InlineData(-7, true)]
+    [InlineData(0, false)]
+    [InlineData(7, false)]
+    [InlineData(null, true)]
+    public void RequiresFundingRecalculation_BasedOnLastOutputFileDate(
+    int? downloadDateOffset,
+    bool expectedResult)
     {
         // Arrange
-        var mockQaaFundingApprovalEndDateCalculator = new Mock<IQaaFundingApprovalEndDateCalculator>();
-        var snapshot1 = new DateTime(2024, 02, 15);
-        var publicationDate = new DateTime(2026, 03, 10);
-        var lastDateForRegistration = new DateOnly(2026, 03, 30);
-        var qualification1 = RegulatedQaaQualification.Create(
-            snapshot1, TestAimCode, TestQualificationTitle, TestAwardingBody,
-            _testStartDate, lastDateForRegistration, _testSectorSubjectArea);
-        SetId(qualification1, Guid.NewGuid());
+        var lastChangedAt = new DateTime(2026, 03, 10);
 
-        qualification1.SetChangeOutcome(outcome, changeType);
+        var qualification = RegulatedQaaQualification.Create(
+            lastChangedAt,
+            TestAimCode,
+            TestQualificationTitle,
+            TestAwardingBody,
+            _testStartDate,
+            _testLastRegistrationDate,
+            _testSectorSubjectArea);
+
+        qualification.SetChangeOutcome(
+            QaaImportComparisonOutcome.NotChanged,
+            QaaLastDateForRegistrationChangeType.NotChanged);
+
+        typeof(RegulatedQaaQualification)
+            .GetProperty(nameof(RegulatedQaaQualification.LastChangedAt))!
+            .SetValue(qualification, lastChangedAt);
+
+        DateTime? lastOutputFileDownloadDate = downloadDateOffset.HasValue
+            ? lastChangedAt.AddDays(downloadDateOffset.Value)
+            : null;
 
         // Act
-        await qualification1.SetFundingApprovalEndDateAsync(publicationDate, mockQaaFundingApprovalEndDateCalculator.Object, CancellationToken);
+        var result = qualification.RequiresFundingRecalculation(
+            lastOutputFileDownloadDate);
 
         // Assert
-        qualification1.Fundings.ShouldBeEmpty();
+        result.ShouldBe(expectedResult);
     }
 
     private static void SetId(RegulatedQaaQualification qualification, Guid id)
