@@ -44,6 +44,7 @@ namespace SFA.DAS.AODP.Application.UnitTests.Queries.Qualification
             _repo = _fixture.Freeze<Mock<IQualificationOutputFileRepository>>();
             _qaaRepo = _fixture.Freeze<Mock<IQaaQualificationRepository>>();
             _logRepo = _fixture.Freeze<Mock<IQualificationOutputFileLogRepository>>();
+            _logRepo.Setup(x => x.ListAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<QualificationOutputFileLog>());
             _fundingApprovalEndDateCalculator = _fixture.Freeze<Mock<IQaaFundingApprovalEndDateCalculator>>();
 
             _handler = _fixture.Create<GetQualificationOutputFileQueryHandler>();
@@ -326,6 +327,105 @@ namespace SFA.DAS.AODP.Application.UnitTests.Queries.Qualification
                     h.PublicationDate == publicationDate &&
                     h.DownloadDate.Date == DateTime.UtcNow.Date),
                 It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Theory]
+        [InlineData(-7, true)]
+        [InlineData(0, false)]
+        [InlineData(7, false)]
+        [InlineData(null, true)]
+        public async Task Then_QaaFundingRecalculation_DependsOnLastOutputFileDate(
+            int? downloadDateOffset,
+            bool expectedRecalculation)
+        {
+            // Arrange
+            var lastChangedAt = new DateTime(2026, 03, 10);
+            var snapshotDate = lastChangedAt.AddDays(14);
+            var publicationDate = new DateTime(2026, 03, 25);
+            var fundingEndDate = new DateOnly(2026, 07, 31);
+
+            var qualification = RegulatedQaaQualification.Create(
+                snapshotDate,
+                "aim",
+                "title",
+                "awarding body",
+                new DateOnly(2023, 09, 01),
+                new DateOnly(2026, 08, 01),
+                SectorSubjectArea.AccountingAndFinance);
+
+            qualification.SetChangeOutcome(
+                QaaImportComparisonOutcome.NotChanged,
+                QaaLastDateForRegistrationChangeType.NotChanged);
+
+            typeof(RegulatedQaaQualification)
+                .GetProperty(nameof(RegulatedQaaQualification.LastChangedAt))!
+                .SetValue(qualification, lastChangedAt);
+
+            IReadOnlyList<QualificationOutputFileLog> history =
+                downloadDateOffset.HasValue
+                    ? new List<QualificationOutputFileLog>
+                    {
+                        new()
+                        {
+                            DownloadDate = lastChangedAt.AddDays(
+                                downloadDateOffset.Value)
+                        }
+                    }
+                    : Array.Empty<QualificationOutputFileLog>();
+
+            _logRepo
+                .Setup(x => x.ListAsync(1, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(history);
+
+            _qaaRepo
+                .Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync([qualification]);
+
+            _fundingApprovalEndDateCalculator
+                .Setup(x => x.CalculateFundingApprovalEndDateAsync(
+                    qualification,
+                    It.IsAny<FundingStream>(),
+                    DateOnly.FromDateTime(publicationDate),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(fundingEndDate);
+
+            _repo.Setup(x => x.GetQualificationOutputFile())
+                .ReturnsAsync(new List<QualificationOutputFile>
+                {
+                    new() { QualificationName = "Test QAA qualification" }
+                });
+
+            var request = new GetQualificationOutputFileQuery
+            {
+                CurrentUsername = "Tester",
+                PublicationDate = publicationDate
+            };
+
+            // Act
+            var result = await _handler.Handle(request, CancellationToken.None);
+
+            // Assert
+            Assert.True(result.Success, result.InnerException?.ToString());
+
+            _fundingApprovalEndDateCalculator.Verify(
+                x => x.CalculateFundingApprovalEndDateAsync(
+                    qualification,
+                    It.IsAny<FundingStream>(),
+                    DateOnly.FromDateTime(publicationDate),
+                    It.IsAny<CancellationToken>()),
+                expectedRecalculation ? Times.Exactly(3) : Times.Never());
+
+            _qaaRepo.Verify(
+                x => x.SaveChangesAsync(It.IsAny<CancellationToken>()),
+                expectedRecalculation ? Times.Once() : Times.Never());
+
+            _logRepo.Verify(
+                x => x.ListAsync(1, It.IsAny<CancellationToken>()),
+                Times.Once());
+
+            Assert.Equal(
+                expectedRecalculation ? 3 : 0,
+                qualification.Fundings.Count);
         }
     }
 }
